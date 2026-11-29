@@ -11,12 +11,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene,
                                   didConnect interfaceController: CPInterfaceController) {
+        let connectionStartedAt = ProcessInfo.processInfo.systemUptime
         let environment = AppEnvironment.shared
         let controller = CarPlayTemplateController(interfaceController: interfaceController,
                                                    coordinator: environment.coordinator,
                                                    artworkProvider: environment.artworkProvider)
         templateController = controller
-        controller.start()
+        controller.start(connectionStartedAt: connectionStartedAt)
         // Automatic resume policy is evaluated by the coordinator (at most once per connection).
         let decision = environment.coordinator.carPlayDidConnect()
         CarPlayDiagnostics.log("scene connected; auto-resume decision: \(decision)")

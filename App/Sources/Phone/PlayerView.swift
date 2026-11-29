@@ -171,6 +171,7 @@ struct PlayerView: View {
 
             HStack {
                 Text(verbatim: L10n.time(isScrubbing ? scrubPosition : snapshot.elapsed, language: language))
+                    .accessibilityIdentifier("player-elapsed")
                 Spacer()
                 Text(verbatim: L10n.time(duration, language: language))
             }
@@ -180,15 +181,17 @@ struct PlayerView: View {
     }
 
     private func transportControls(_ snapshot: PlaybackSnapshot) -> some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 6) {
             Button {
                 coordinator.previous()
             } label: {
                 Image(systemName: "backward.end.fill").font(.title)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 44, height: 56)
             }
             .disabled(!snapshot.canSkipBackward)
             .accessibilityLabel(L10n.string("player.previous", language))
+
+            SkipIntervalButton(coordinator: coordinator, language: language, forward: false)
 
             Button {
                 coordinator.togglePlayPause()
@@ -200,15 +203,37 @@ struct PlayerView: View {
             .accessibilityIdentifier("player-play-pause")
             .accessibilityLabel(L10n.string(snapshot.isActivelyPlaying ? "player.pause" : "player.play", language))
 
+            SkipIntervalButton(coordinator: coordinator, language: language, forward: true)
+
             Button {
                 coordinator.next()
             } label: {
                 Image(systemName: "forward.end.fill").font(.title)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 44, height: 56)
             }
             .disabled(!snapshot.canSkipForward)
             .accessibilityLabel(L10n.string("player.next", language))
         }
+    }
+}
+
+struct SkipIntervalButton: View {
+    let coordinator: PlaybackCoordinator
+    let language: ResolvedLanguage
+    let forward: Bool
+
+    var body: some View {
+        Button {
+            let interval = PlaybackCoordinator.skipInterval
+            coordinator.seek(by: forward ? interval : -interval)
+        } label: {
+            Image(systemName: forward ? "goforward.15" : "gobackward.15")
+                .font(.title2)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!coordinator.snapshot.canSeekByInterval)
+        .accessibilityLabel(L10n.string(forward ? "player.forward15" : "player.rewind15", language))
     }
 }
 

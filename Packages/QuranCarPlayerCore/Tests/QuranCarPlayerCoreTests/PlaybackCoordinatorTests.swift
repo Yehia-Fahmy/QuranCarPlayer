@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 @testable import QuranCarPlayerCore
+#if canImport(MediaPlayer)
+import MediaPlayer
+#endif
 
 // Scenario numbers refer to docs/IMPLEMENTATION.md "Behavior acceptance scenarios".
 
@@ -270,6 +273,87 @@ struct SelectionTests {
         #expect(h.snapshot.elapsed == 0)
         #expect(h.sessionStore.checkpoint?.session.elapsedSeconds == 0)
     }
+
+    @Test("Fifteen-second skips accumulate and keep the current recording playing")
+    func repeatedIntervalSkips() throws {
+        let h = try Harness()
+        h.startPlaying(18, duration: 120)
+        h.engine.tick(to: 25)
+        h.engine.clearCommands()
+        let interval = PlaybackCoordinator.skipInterval
+
+        #expect(h.coordinator.seek(by: interval))
+        #expect(h.coordinator.seek(by: interval))
+        #expect(h.coordinator.seek(by: -interval))
+
+        #expect(h.engine.commands == [.seek(40), .seek(55), .seek(40)])
+        #expect(h.snapshot.currentRecording == Fixtures.recording(18))
+        #expect(h.snapshot.transport == .playing)
+        #expect(h.snapshot.elapsed == 40)
+        #expect(h.sessionStore.checkpoint?.session.elapsedSeconds == 40)
+    }
+
+    @Test("Interval skips clamp to both ends and keep downloaded audio paused")
+    func pausedDownloadedIntervalSkips() throws {
+        let downloaded = URL(fileURLWithPath: "/downloads/018.audio")
+        let resolver = StubDownloadedAudioResolver(urls: [Fixtures.recording(18): downloaded])
+        let h = try Harness(downloadedAudioResolver: resolver)
+        h.startPlaying(18, duration: 24)
+        h.engine.tick(to: 10)
+        h.coordinator.pause()
+        h.engine.clearCommands()
+        let interval = PlaybackCoordinator.skipInterval
+
+        #expect(h.coordinator.seek(by: interval))
+        #expect(h.coordinator.seek(by: -interval))
+        #expect(h.coordinator.seek(by: -interval))
+
+        #expect(h.engine.currentItem?.url == downloaded)
+        #expect(h.engine.commands == [.seek(24), .seek(9), .seek(0)])
+        #expect(h.snapshot.transport == .paused)
+        #expect(h.snapshot.pauseReason == .user)
+        #expect(h.sessionStore.checkpoint?.session.elapsedSeconds == 0)
+    }
+
+    @Test("Interval skips wait for a playable item and a known timeline")
+    func intervalSkipsUnavailable() throws {
+        let h = try Harness()
+        let interval = PlaybackCoordinator.skipInterval
+        #expect(!h.coordinator.seek(by: interval))
+        h.coordinator.selectSurah(114)
+        #expect(!h.coordinator.seek(by: interval))
+        h.engine.becomeReady(duration: nil)
+        #expect(!h.coordinator.seek(by: -interval))
+        h.engine.failCurrent(.missingRecording)
+        #expect(!h.coordinator.seek(by: -interval))
+        h.startPlaying(114)
+        h.engine.finishCurrent()
+        #expect(!h.coordinator.seek(by: -interval))
+    }
+
+    #if canImport(MediaPlayer)
+    @Test("System Now Playing offers both 15-second skips on a known timeline")
+    func systemIntervalCommands() throws {
+        let h = try Harness()
+        let bridge = NowPlayingBridge(coordinator: h.coordinator,
+                                      labels: { _ in NowPlayingLabels(testAudioNotice: "Test audio") })
+        let commands = MPRemoteCommandCenter.shared()
+        withExtendedLifetime(bridge) {
+            #expect(!commands.skipBackwardCommand.isEnabled)
+            #expect(!commands.skipForwardCommand.isEnabled)
+            h.startPlaying(114, duration: 120)
+            #expect(commands.skipBackwardCommand.preferredIntervals == [15])
+            #expect(commands.skipForwardCommand.preferredIntervals == [15])
+            #expect(commands.skipBackwardCommand.isEnabled)
+            #expect(commands.skipForwardCommand.isEnabled)
+            h.coordinator.pause()
+            #expect(commands.skipForwardCommand.isEnabled)
+            h.engine.finishCurrent()
+            #expect(!commands.skipBackwardCommand.isEnabled)
+            #expect(!commands.skipForwardCommand.isEnabled)
+        }
+    }
+    #endif
 
     @Test("Restored position is clamped once real duration is known")
     func restoredPositionClamped() throws {

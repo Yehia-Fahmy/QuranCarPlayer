@@ -5,17 +5,17 @@ import Testing
 
 @MainActor
 struct OfflinePlaybackTests {
-    @Test("AVPlayer plays both generations of saved recordings under the restored catalog",
+    @Test("AVPlayer plays and seeks on both generations of saved recordings",
           arguments: [MP3QuranCatalog.providerKey, QuranFoundationCatalog.providerKey])
     func playSavedChapter(provider: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let catalog = AppEnvironment.shared.coordinator.audioCatalog
         let reciter = try #require(catalog.reciter(MP3QuranCatalog.defaultReciterID))
-        // 160 silent MPEG-1 Layer III frames give AVPlayer four seconds of valid media.
+        // 1,000 silent MPEG-1 Layer III frames give AVPlayer about 26 seconds of valid media.
         let frame = Data([0xFF, 0xFB, 0x90, 0x64]) + Data(repeating: 0, count: 413)
         var audio = Data()
-        for _ in 0..<160 { audio.append(frame) }
+        for _ in 0..<1_000 { audio.append(frame) }
         let recording: RecordingID
         let store: AudioDownloadFileStore
         if provider == MP3QuranCatalog.providerKey {
@@ -58,5 +58,23 @@ struct OfflinePlaybackTests {
         }
         #expect(coordinator.snapshot.currentRecording == recording)
         #expect(coordinator.snapshot.elapsed > 0)
+
+        coordinator.pause()
+        let start = coordinator.snapshot.elapsed
+        let interval = PlaybackCoordinator.skipInterval
+        try #require(coordinator.seek(by: interval))
+        try await expectEngine(engine, at: start + interval)
+        try #require(coordinator.seek(by: -interval))
+        try await expectEngine(engine, at: start)
+        #expect(coordinator.snapshot.transport == .paused)
+        #expect(coordinator.snapshot.currentRecording == recording)
+    }
+
+    private func expectEngine(_ engine: AVPlayerEngine, at position: TimeInterval) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while abs(engine.currentTime - position) > 0.1 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(abs(engine.currentTime - position) <= 0.1)
     }
 }
