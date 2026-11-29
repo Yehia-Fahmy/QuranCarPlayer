@@ -83,6 +83,15 @@ public struct PlaybackSnapshot: Equatable, Sendable {
     /// Whether Previous should be enabled (always true with a current item: it can restart).
     public var canSkipBackward: Bool { currentRecording != nil }
 
+    /// Interval controls require a known timeline and an item that can accept a seek.
+    public var canSeekByInterval: Bool {
+        guard currentRecording != nil, duration != nil else { return false }
+        switch transport {
+        case .playing, .paused, .buffering: return true
+        default: return false
+        }
+    }
+
     /// Anchor for the surah list: explicit UI anchor is handled by settings; this is the fallback.
     public var listAnchorSurahNumber: Int? { currentSurahNumber ?? resumableSession?.recording.surahNumber }
 }

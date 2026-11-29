@@ -199,6 +199,18 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Download failed" } }
       }
     },
+    "player.rewind15" : {
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "رجوع ١٥ ثانية" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Rewind 15 seconds" } }
+      }
+    },
+    "player.forward15" : {
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "تقديم ١٥ ثانية" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Skip forward 15 seconds" } }
+      }
+    },
     "player.seek" : {
       "localizations" : {
         "ar" : { "stringUnit" : { "state" : "translated", "value" : "موضع التشغيل" } },

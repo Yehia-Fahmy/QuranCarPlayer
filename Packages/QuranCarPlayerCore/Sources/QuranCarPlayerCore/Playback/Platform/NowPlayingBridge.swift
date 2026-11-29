@@ -23,6 +23,7 @@ public final class NowPlayingBridge {
         let language: ResolvedLanguage
         let duration: TimeInterval?
         let isPlaying: Bool
+        let canSeekByInterval: Bool
         let timelineRevision: UInt
     }
 
@@ -64,9 +65,15 @@ public final class NowPlayingBridge {
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             coordinator.seek(to: event.positionTime); return .success
         }
-        // Not part of the design: no seek-by-interval, shuffle, repeat, rating, or like/dislike.
-        commandCenter.skipForwardCommand.isEnabled = false
-        commandCenter.skipBackwardCommand.isEnabled = false
+        let interval = PlaybackCoordinator.skipInterval
+        commandCenter.skipBackwardCommand.preferredIntervals = [NSNumber(value: interval)]
+        commandCenter.skipForwardCommand.preferredIntervals = [NSNumber(value: interval)]
+        add(commandCenter.skipBackwardCommand) { coordinator in
+            coordinator.seek(by: -interval) ? .success : .noActionableNowPlayingItem
+        }
+        add(commandCenter.skipForwardCommand) { coordinator in
+            coordinator.seek(by: interval) ? .success : .noActionableNowPlayingItem
+        }
         commandCenter.changeRepeatModeCommand.isEnabled = false
         commandCenter.changeShuffleModeCommand.isEnabled = false
         commandCenter.seekForwardCommand.isEnabled = false
@@ -103,6 +110,7 @@ public final class NowPlayingBridge {
         let language = snapshot.language.resolved()
         let key = MetadataKey(recording: snapshot.currentRecording, language: language,
                               duration: snapshot.duration, isPlaying: snapshot.transport == .playing,
+                              canSeekByInterval: snapshot.canSeekByInterval,
                               timelineRevision: snapshot.timelineRevision)
         // Now Playing extrapolates elapsed time from the rate; ordinary ticks need no IPC.
         guard key != publishedKey else { return }
@@ -110,6 +118,8 @@ public final class NowPlayingBridge {
         publishedKey = key
         commandCenter.nextTrackCommand.isEnabled = snapshot.canSkipForward
         commandCenter.previousTrackCommand.isEnabled = snapshot.canSkipBackward
+        commandCenter.skipBackwardCommand.isEnabled = snapshot.canSeekByInterval
+        commandCenter.skipForwardCommand.isEnabled = snapshot.canSeekByInterval
         commandCenter.changePlaybackPositionCommand.isEnabled = snapshot.duration != nil && snapshot.currentRecording != nil
 
         guard snapshot.currentRecording != nil, let surah = coordinator.currentSurah else {

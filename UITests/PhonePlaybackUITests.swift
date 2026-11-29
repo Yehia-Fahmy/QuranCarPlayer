@@ -43,6 +43,40 @@ final class PhonePlaybackUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2. Al-Baqarah"].waitForExistence(timeout: 5))
     }
 
+    func testFifteenSecondControlsInFullAndCompactPlayers() {
+        app.buttons["surah-3"].tap() // The 24-second fixture has room for a full jump.
+        let transport = app.buttons["player-play-pause"]
+        let rewind = app.buttons["Rewind 15 seconds"]
+        let forward = app.buttons["Skip forward 15 seconds"]
+        let elapsed = app.staticTexts["player-elapsed"]
+        XCTAssertTrue(forward.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        if !forward.isHittable { app.swipeUp() }
+        transport.tap()
+        XCTAssertTrue(transport.wait(for: \.label, toEqual: "Play", timeout: 5))
+
+        rewind.tap()
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:00", timeout: 5))
+        forward.tap()
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5))
+        rewind.tap()
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:00", timeout: 5))
+
+        // A split view keeps the full player open. Compact navigation has a mini-player.
+        let back = app.navigationBars["Now Playing"].buttons["BackButton"]
+        if back.isHittable {
+            back.tap()
+            let miniPlayer = app.buttons["mini-player-open"]
+            XCTAssertTrue(miniPlayer.waitForExistence(timeout: 5))
+            forward.tap()
+            miniPlayer.tap()
+            XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5))
+            back.tap()
+            rewind.tap()
+            miniPlayer.tap()
+            XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:00", timeout: 5))
+        }
+    }
+
     func testSourcesOpenFromSettings() {
         app.buttons["Settings"].tap()
         let sources = app.buttons["Sources"]

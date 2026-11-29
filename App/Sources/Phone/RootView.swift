@@ -128,7 +128,7 @@ struct RootView: View {
     }
 }
 
-/// Compact bar showing the current surah and a play/pause control.
+/// Compact bar showing the current surah and playback controls.
 struct MiniPlayerView: View {
     let coordinator: PlaybackCoordinator
     @ObservedObject var artworkProvider: ChapterArtworkProvider
@@ -168,15 +168,21 @@ struct MiniPlayerView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("mini-player-open")
 
-            Button {
-                coordinator.togglePlayPause()
-            } label: {
-                Image(systemName: snapshot.isActivelyPlaying ? "pause.fill" : "play.fill")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
+            HStack(spacing: 0) {
+                SkipIntervalButton(coordinator: coordinator, language: language, forward: false)
+                Button {
+                    coordinator.togglePlayPause()
+                } label: {
+                    Image(systemName: snapshot.isActivelyPlaying ? "pause.fill" : "play.fill")
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(L10n.string(snapshot.isActivelyPlaying ? "player.pause" : "player.play", language))
+                SkipIntervalButton(coordinator: coordinator, language: language, forward: true)
             }
-            .accessibilityLabel(L10n.string(snapshot.isActivelyPlaying ? "player.pause" : "player.play", language))
         }
         .padding(.horizontal)
         .padding(.vertical, 8)

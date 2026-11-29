@@ -23,12 +23,14 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
     private var chapterPage = 0
     private var reciterPage = 0
 
-    /// One item per surah, created once. Index = surah number - 1.
-    private var surahItems: [CPListItem] = []
+    /// Chapter rows are created when a template needs them and keyed by chapter number.
+    private var surahItems: [Int: CPListItem] = [:]
     private var reciterItems: [ReciterID: CPListItem] = [:]
 
     private var observation: ObservationToken?
     private var artworkChanges: AnyCancellable?
+    private var chapterArtworkTask: Task<Void, Never>?
+    private var rootIsReady = false
     private var lastSnapshot: PlaybackSnapshot?
     private var language: ResolvedLanguage
 
@@ -52,14 +54,13 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
 
     // MARK: Lifecycle
 
-    func start() {
+    func start(connectionStartedAt: TimeInterval) {
         let maxItems = CPListTemplate.maximumItemCount
         let maxSections = CPListTemplate.maximumSectionCount
         let maxTabs = CPTabBarTemplate.maximumTabCount
         CarPlayDiagnostics.log("limits: maximumItemCount=\(maxItems) maximumSectionCount=\(maxSections) maximumTabCount=\(maxTabs)")
 
         sessionConfiguration = CPSessionConfiguration(delegate: self)
-        buildSurahItems()
         buildReciterItems()
 
         let listen = CPListTemplate(title: L10n.string("listen.title", language), sections: [])
@@ -86,8 +87,13 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         }
         let tabBar = CPTabBarTemplate(templates: tabs)
         self.tabBar = tabBar
-        interfaceController.setRootTemplate(tabBar, animated: false) { _, error in
+        interfaceController.setRootTemplate(tabBar, animated: false) { [weak self] success, error in
             if let error { CarPlayDiagnostics.log("setRootTemplate failed: \(error)") }
+            guard success, let self, self.tabBar != nil else { return }
+            let elapsed = (ProcessInfo.processInfo.systemUptime - connectionStartedAt) * 1_000
+            CarPlayDiagnostics.log("root template installed after \(Int(elapsed)) ms")
+            self.rootIsReady = true
+            self.scheduleChapterArtwork()
         }
 
         observation = coordinator.addObserver { [weak self] snapshot in
@@ -95,8 +101,7 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         }
         artworkChanges = artworkProvider.objectWillChange.sink { [weak self] _ in
             guard let self else { return }
-            self.refreshSurahArtwork()
-            self.updateChapterPage()
+            self.refreshChapterLists()
             self.listenTemplate?.updateSections([self.listenSection(self.coordinator.snapshot)])
         }
     }
@@ -105,6 +110,9 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         observation?.cancel()
         observation = nil
         artworkChanges = nil
+        rootIsReady = false
+        chapterArtworkTask?.cancel()
+        chapterArtworkTask = nil
         sessionConfiguration = nil
         finishPendingSelection()
         tabBar = nil
@@ -115,22 +123,21 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
 
     // MARK: Building items
 
-    private func buildSurahItems() {
-        surahItems = coordinator.surahCatalog.surahs.map { surah in
-            let item = CPListItem(text: surahText(surah),
-                                  detailText: surah.secondaryName(for: language),
-                                  image: chapterImage(surah: surah, reciter: coordinator.selectedReciter))
-            item.userInfo = surah.number
-            item.playingIndicatorLocation = .trailing
-            item.handler = { [weak self] _, completion in
-                guard let self else { completion(); return }
-                let expected = self.coordinator.selectedRecording(forSurah: surah.number)
-                self.beginSelection(expecting: expected, presentNowPlaying: true, completion: completion)
-                // The coordinator notifies observers synchronously; the selection resolves in `apply`.
-                self.coordinator.selectSurah(surah.number)
-            }
-            return item
+    private func surahItem(for surah: Surah) -> CPListItem {
+        if let item = surahItems[surah.number] { return item }
+        let item = CPListItem(text: surahText(surah), detailText: surah.secondaryName(for: language))
+        item.userInfo = surah.number
+        item.playingIndicatorLocation = .trailing
+        item.isPlaying = coordinator.snapshot.currentSurahNumber == surah.number
+        item.handler = { [weak self] _, completion in
+            guard let self else { completion(); return }
+            let expected = self.coordinator.selectedRecording(forSurah: surah.number)
+            self.beginSelection(expecting: expected, presentNowPlaying: true, completion: completion)
+            // The coordinator notifies observers synchronously; the selection resolves in `apply`.
+            self.coordinator.selectSurah(surah.number)
         }
+        surahItems[surah.number] = item
+        return item
     }
 
     private func buildReciterItems() {
@@ -162,11 +169,11 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
             let shortcut = CPListItem(text: L10n.string("surahs.current", language),
                                       detailText: surahText(surah),
                                       image: chapterImage(surah: surah, reciter: coordinator.currentReciter))
-            shortcut.handler = surahItems[surah.number - 1].handler
+            shortcut.handler = surahItem(for: surah).handler
             items.append(shortcut)
         }
         if browser.showsAllChapters {
-            items.append(contentsOf: surahItems)
+            items.append(contentsOf: coordinator.surahCatalog.surahs.map(surahItem(for:)))
         } else {
             for group in browser.groups {
                 let first = coordinator.surahCatalog.surah(group.lowerBound)
@@ -197,6 +204,7 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         visibleChapterGroup = group
         chapterPage = 0
         updateChapterPage()
+        scheduleChapterArtwork()
         interfaceController.pushTemplate(template, animated: true) { _, error in
             if let error { CarPlayDiagnostics.log("pushTemplate(chapters) failed: \(error)") }
             completion()
@@ -209,12 +217,13 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         guard !pages.isEmpty else { return }
         chapterPage = min(chapterPage, pages.count - 1)
         let range = pages[chapterPage]
-        let items = range.map { surahItems[$0 - 1] }
+        let items = range.compactMap { coordinator.surahCatalog.surah($0).map(surahItem(for:)) }
         let header = pages.count > 1 ? rangeTitle(range) : nil
         template.updateSections([CPListSection(items: items, header: header, sectionIndexTitle: nil)])
         setPageButtons(on: template, page: chapterPage, count: pages.count) { [weak self] page in
             self?.chapterPage = page
             self?.updateChapterPage()
+            self?.scheduleChapterArtwork()
         }
     }
 
@@ -245,8 +254,7 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
 
     func sessionConfiguration(_ sessionConfiguration: CPSessionConfiguration,
                               limitedUserInterfacesChanged limitedUserInterfaces: CPLimitableUserInterface) {
-        surahsTemplate?.updateSections(surahSections())
-        updateChapterPage()
+        refreshChapterLists()
         updateReciterPage()
     }
 
@@ -336,11 +344,9 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         }
 
         // Playing indicator: only the current surah is marked.
-        if previous?.currentSurahNumber != snapshot.currentSurahNumber || previous?.isActivelyPlaying != snapshot.isActivelyPlaying {
-            for (index, item) in surahItems.enumerated() {
-                let shouldPlay = (index + 1) == snapshot.currentSurahNumber
-                if item.isPlaying != shouldPlay { item.isPlaying = shouldPlay }
-            }
+        if previous?.currentSurahNumber != snapshot.currentSurahNumber {
+            if let number = previous?.currentSurahNumber { surahItems[number]?.isPlaying = false }
+            if let number = snapshot.currentSurahNumber { surahItems[number]?.isPlaying = true }
         }
 
         // Selected reciter indicator and list header.
@@ -351,7 +357,7 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
                 item.setDetailText(isSelected ? L10n.string("reciter.selected", language)
                                               : coordinator.audioCatalog.reciter(id)?.collection.riwayah)
             }
-            refreshSurahArtwork()
+            if previous != nil { refreshChapterLists() }
         } else if previous?.currentSurahNumber != snapshot.currentSurahNumber {
             surahsTemplate?.updateSections(surahSections())
         }
@@ -359,7 +365,7 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         // Listen tab reflects resume / now playing / failure state.
         if previous == nil
             || previous?.transport != snapshot.transport
-            || previous?.resumableSession != snapshot.resumableSession
+            || (!snapshot.isActivelyPlaying && previous?.resumableSession != snapshot.resumableSession)
             || previous?.currentRecording != snapshot.currentRecording {
             listenTemplate?.updateSections([listenSection(snapshot)])
         }
@@ -368,20 +374,47 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         reportFailureIfNeeded(snapshot)
     }
 
-    private func refreshSurahArtwork() {
-        for (index, item) in surahItems.enumerated() {
-            guard let surah = coordinator.surahCatalog.surah(index + 1) else { continue }
-            item.setImage(chapterImage(surah: surah, reciter: coordinator.selectedReciter))
-        }
+    private func refreshChapterLists() {
         surahsTemplate?.updateSections(surahSections())
+        updateChapterPage()
+        scheduleChapterArtwork()
+    }
+
+    private func scheduleChapterArtwork() {
+        chapterArtworkTask?.cancel()
+        guard rootIsReady else { return }
+        let maximumItems = CPListTemplate.maximumItemCount
+        let browser = CarPlayChapterBrowser(maximumItems: maximumItems, hasCurrent: coordinator.currentSurah != nil)
+        let numbers: ClosedRange<Int>
+        if chapterRangeTemplate != nil, let group = visibleChapterGroup,
+           let range = CarPlayChapterBrowser.pages(in: group, maximumItems: maximumItems)
+            .dropFirst(chapterPage).first {
+            numbers = range
+        } else if browser.showsAllChapters {
+            numbers = Surah.numberRange
+        } else {
+            return
+        }
+        let reciter = coordinator.selectedReciter
+        // Leave time for route and template callbacks between batches on the main actor.
+        chapterArtworkTask = Task { @MainActor [weak self] in
+            for start in stride(from: numbers.lowerBound, through: numbers.upperBound, by: 8) {
+                try? await Task.sleep(for: .milliseconds(10))
+                guard !Task.isCancelled, let self else { return }
+                for number in start...min(start + 7, numbers.upperBound) {
+                    guard let item = self.surahItems[number],
+                          let surah = self.coordinator.surahCatalog.surah(number) else { continue }
+                    item.setImage(self.chapterImage(surah: surah, reciter: reciter))
+                }
+            }
+        }
     }
 
     private func relocalize() {
-        for (index, item) in surahItems.enumerated() {
-            guard let surah = coordinator.surahCatalog.surah(index + 1) else { continue }
+        for (number, item) in surahItems {
+            guard let surah = coordinator.surahCatalog.surah(number) else { continue }
             item.setText(surahText(surah))
             item.setDetailText(surah.secondaryName(for: language))
-            item.setImage(chapterImage(surah: surah, reciter: coordinator.selectedReciter))
         }
         for (id, item) in reciterItems {
             if let reciter = coordinator.audioCatalog.reciter(id) {
@@ -392,9 +425,8 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         surahsTemplate?.tabTitle = L10n.string("surahs.title", language)
         recitersTemplate?.tabTitle = L10n.string("reciters.title", language)
         if let tabBar { tabBar.updateTemplates(tabBar.templates) }
-        surahsTemplate?.updateSections(surahSections())
+        refreshChapterLists()
         updateReciterPage()
-        updateChapterPage()
         if let snapshot = lastSnapshot { listenTemplate?.updateSections([listenSection(snapshot)]) }
     }
 

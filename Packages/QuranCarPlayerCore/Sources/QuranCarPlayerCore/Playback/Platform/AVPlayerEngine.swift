@@ -15,6 +15,7 @@ public final class AVPlayerEngine: AudioEngine {
     private var currentID: EngineItemID?
     private var pendingStart: TimeInterval = 0
     private var hasReportedReady = false
+    private var pendingSeek: UUID?
 
     private var itemObservations: [NSKeyValueObservation] = []
     private var playerObservations: [NSKeyValueObservation] = []
@@ -66,13 +67,14 @@ public final class AVPlayerEngine: AudioEngine {
 
     public func seek(to time: TimeInterval) {
         guard let playerItem, let id = currentID else { return }
+        let seekID = UUID()
+        pendingSeek = seekID
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
         playerItem.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.currentID == id else { return }
-                    self.emit(.timeUpdated(id, self.currentTime))
-                }
+            AVPlayerEngine.onMain { [weak self] in
+                guard let self, self.currentID == id, self.pendingSeek == seekID else { return }
+                self.pendingSeek = nil
+                self.emit(.timeUpdated(id, self.currentTime))
             }
         }
     }
@@ -117,11 +119,11 @@ public final class AVPlayerEngine: AudioEngine {
         })
 
         let interval = CMTime(seconds: timeUpdateInterval, preferredTimescale: 600)
-        periodicObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+        periodicObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let id = self.currentID, self.hasReportedReady, time.seconds.isFinite else { return }
-                guard self.player.timeControlStatus == .playing else { return }
-                self.emit(.timeUpdated(id, max(0, time.seconds)))
+                guard let self, let id = self.currentID, self.hasReportedReady,
+                      self.pendingSeek == nil, self.player.timeControlStatus == .playing else { return }
+                self.emit(.timeUpdated(id, self.currentTime))
             }
         }
     }
@@ -188,6 +190,7 @@ public final class AVPlayerEngine: AudioEngine {
         playerItem = nil
         currentID = nil
         hasReportedReady = false
+        pendingSeek = nil
     }
 
     /// Seek to the requested start position before reporting ready, so playback never

@@ -308,9 +308,19 @@ public final class PlaybackCoordinator {
         }
     }
 
+    public static let skipInterval: TimeInterval = 15
+
+    /// Jump on the current timeline, keeping the current playback intent.
+    @discardableResult
+    public func seek(by interval: TimeInterval) -> Bool {
+        guard snapshot.canSeekByInterval, interval.isFinite else { return false }
+        seek(to: snapshot.elapsed + interval)
+        return true
+    }
+
     public func seek(to time: TimeInterval) {
         defer { notifyObservers() }
-        guard snapshot.currentRecording != nil else { return }
+        guard snapshot.currentRecording != nil, time.isFinite else { return }
         switch snapshot.transport {
         case .completed, .failed: return
         default: break
