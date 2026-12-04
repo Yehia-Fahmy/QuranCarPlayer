@@ -163,7 +163,7 @@ struct AppConfigurationTests {
         #expect(environment.coordinator.selectedReciter?.englishName == "Maher Al-Muaiqly")
     }
 
-    @Test("Bundled portraits work offline and Minshawi defaults to typography without a storefront")
+    @Test("Bundled portraits work offline and Minshawi uses locally rendered typography")
     @MainActor
     func artworkSourcePolicy() throws {
         let provider = ChapterArtworkProvider()
@@ -298,7 +298,7 @@ struct AppConfigurationTests {
     func artworkAttributionComplete() throws {
         #expect(ChapterArtworkProvider.attributions.map(\.id) == [
             "mp3quran.maher", "mp3quran.mishary", "mp3quran.sudais", "mp3quran.shuraim",
-            "mp3quran.saad", "mp3quran.hussary", "mp3quran.minshawi",
+            "mp3quran.saad", "mp3quran.hussary",
             "mp3quran.abdulbasit", "mp3quran.yasser",
         ])
         #expect(ChapterArtworkProvider.attributions.allSatisfy {

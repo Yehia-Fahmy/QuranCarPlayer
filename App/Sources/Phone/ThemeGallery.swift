@@ -20,7 +20,7 @@ struct ThemeGallery: View {
     let language: ResolvedLanguage
     let catalog: SurahCatalog
     let reciter: Reciter?
-    @ObservedObject var artworkProvider: ChapterArtworkProvider
+    let artworkProvider: ChapterArtworkProvider
     @Environment(\.listeningTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

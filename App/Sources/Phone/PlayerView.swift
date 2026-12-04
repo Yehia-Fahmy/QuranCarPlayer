@@ -5,7 +5,7 @@ import QuranCarPlayerCore
 struct PlayerView: View {
     let coordinator: PlaybackCoordinator
     let downloadManager: AudioDownloadManager?
-    @ObservedObject var artworkProvider: ChapterArtworkProvider
+    let artworkProvider: ChapterArtworkProvider
     @Environment(\.listeningTheme) private var theme
 
     @State private var isScrubbing = false

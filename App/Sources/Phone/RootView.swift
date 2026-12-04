@@ -131,7 +131,7 @@ struct RootView: View {
 /// Compact bar showing the current surah and playback controls.
 struct MiniPlayerView: View {
     let coordinator: PlaybackCoordinator
-    @ObservedObject var artworkProvider: ChapterArtworkProvider
+    let artworkProvider: ChapterArtworkProvider
     @Environment(\.listeningTheme) private var theme
     let language: ResolvedLanguage
     let open: () -> Void

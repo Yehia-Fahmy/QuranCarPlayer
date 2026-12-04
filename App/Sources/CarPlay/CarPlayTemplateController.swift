@@ -1,6 +1,5 @@
 import UIKit
 import CarPlay
-import Combine
 import QuranCarPlayerCore
 
 /// Builds and maintains the CarPlay template hierarchy for one interface-controller
@@ -28,7 +27,6 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
     private var reciterItems: [ReciterID: CPListItem] = [:]
 
     private var observation: ObservationToken?
-    private var artworkChanges: AnyCancellable?
     private var chapterArtworkTask: Task<Void, Never>?
     private var rootIsReady = false
     private var lastSnapshot: PlaybackSnapshot?
@@ -99,17 +97,11 @@ final class CarPlayTemplateController: NSObject, CPSessionConfigurationDelegate 
         observation = coordinator.addObserver { [weak self] snapshot in
             self?.apply(snapshot)
         }
-        artworkChanges = artworkProvider.objectWillChange.sink { [weak self] _ in
-            guard let self else { return }
-            self.refreshChapterLists()
-            self.listenTemplate?.updateSections([self.listenSection(self.coordinator.snapshot)])
-        }
     }
 
     func stop() {
         observation?.cancel()
         observation = nil
-        artworkChanges = nil
         rootIsReady = false
         chapterArtworkTask?.cancel()
         chapterArtworkTask = nil

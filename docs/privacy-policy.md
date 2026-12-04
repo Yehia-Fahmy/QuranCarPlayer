@@ -1,7 +1,7 @@
 # Privacy Policy — Quran Carplayer
 
 **Effective date:** 16 November 2026  
-**Last updated:** 28 November 2026\
+**Last updated:** 4 December 2026\
 **Developer:** Yehia Fahmy  
 **Contact:** [yehia.fahmy@uwaterloo.ca](mailto:yehia.fahmy@uwaterloo.ca)
 
@@ -13,7 +13,7 @@ This Privacy Policy describes how **Quran Carplayer** (“the App”) handles in
 
 - The App does **not** require an account and does **not** ask you to provide your name, email, or phone number to use it.
 - Preferences, listening progress, and optional offline audio files are stored **on your device**.
-- When you stream or download recitations, the App contacts the audio provider over HTTPS. Builds 7 and 8 use **MP3Quran**. Build 6 uses Quran Foundation.
+- When you stream or download recitations, the App contacts the audio provider over HTTPS. Builds 7 and later use **MP3Quran**. Build 6 uses Quran Foundation.
 - The App does **not** include advertising, analytics, crash-reporting, or tracking SDKs, and does **not** use App Tracking Transparency / advertising identifiers for tracking.
 - We do **not** sell your personal information.
 
@@ -47,7 +47,7 @@ We do **not** operate an account system, cloud sync service, or developer backen
 
 ### Audio streaming and downloads
 
-Reciter catalog metadata used by the App is bundled with the App. Audio itself is fetched over HTTPS from MP3Quran (`cdn.mp3quran.net`) in builds 7 and 8 or from Quran Foundation’s audio host (`download.quranicaudio.com`) in build 6 when you:
+Reciter catalog metadata used by the App is bundled with the App. Audio itself is fetched over HTTPS from MP3Quran (`cdn.mp3quran.net`) in builds 7 and later or from Quran Foundation’s audio host (`download.quranicaudio.com`) in build 6 when you:
 
 - stream a recitation, or
 - download a recitation for offline use.
@@ -58,7 +58,7 @@ MP3Quran’s [privacy policy](https://www.mp3quran.net/privacy-en.html) describe
 
 ### Minshawi’s portrait
 
-When the app needs this portrait, it checks the App Store storefront through StoreKit. In the Canadian and U.S. storefronts it can fetch one historical JPEG from Wikimedia Commons over HTTPS and cache it privately on your device for offline display. Wikimedia logs image requests, including the IP address and image URL, and can derive an approximate location from the IP address. Its traffic logs are generally purged after 90 days. See [Wikimedia’s request-log documentation](https://wikitech.wikimedia.org/wiki/Data_Platform/Data_Lake/Traffic/Webrequest). The request contains no chapter number, listening position or account identifier. Where the image is unavailable, the app draws geometric artwork locally. See the [Wikimedia privacy policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy).
+Builds 6 through 8 could check the App Store storefront through StoreKit and fetch a historical portrait from Wikimedia Commons in Canada and the United States. Later builds use geometric artwork rendered on your device in all storefronts and make no portrait requests. Wikimedia logs image requests, including the IP address and image URL, and can derive an approximate location from the IP address. Its traffic logs are generally purged after 90 days. See [Wikimedia’s request-log documentation](https://wikitech.wikimedia.org/wiki/Data_Platform/Data_Lake/Traffic/Webrequest). The request contains no chapter number, listening position or account identifier. Where the image is unavailable, the app draws geometric artwork locally. See the [Wikimedia privacy policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy).
 
 ### Links you open
 

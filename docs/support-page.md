@@ -20,7 +20,7 @@ On supported iPad and iPhone Duo builds, wider windows show the surah list besid
 
 ## Sources and language
 
-Open **Settings → Privacy & Support → Sources** to find the recording providers, reciter credits, portrait sources, and license links. Earlier versions show credits directly in Settings. Most portraits are bundled. Minshawi’s historical portrait can be fetched from Wikimedia Commons in the Canadian and U.S. App Store storefronts.
+Open **Settings → Privacy & Support → Sources** to find the recording providers, reciter credits, portrait sources, and license links. Earlier versions show credits directly in Settings. Portraits are bundled, and the app draws Minshawi’s chapter artwork on your device. Builds 6 through 8 could fetch his historical portrait in the Canadian and U.S. App Store storefronts.
 
 In **Settings → Language**, choose System, English, or Arabic. Arabic uses right-to-left navigation. Attribution text can appear in its original language.
 

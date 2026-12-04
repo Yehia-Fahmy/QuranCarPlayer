@@ -1,13 +1,11 @@
 import UIKit
 import CoreText
 import MediaPlayer
-import Combine
 import QuranCarPlayerCore
 
 /// Renders chapter artwork from available portraits or original geometric typography.
 @MainActor
-final class ChapterArtworkProvider: ObservableObject {
-    @Published private var portraitRevision: UInt = 0
+final class ChapterArtworkProvider {
     enum SourceKind: Equatable {
         case licensedPortrait
         case typographyFallback
@@ -65,13 +63,6 @@ final class ChapterArtworkProvider: ObservableObject {
             licenseURL: URL(string: "https://commons.wikimedia.org/wiki/File:Hussary.jpg#Licensing")!
         ),
         Attribution(
-            id: "mp3quran.minshawi",
-            title: "Mohammed Siddiq Al-Minshawi portrait (1954)",
-            detail: "Unknown photographer · Radio Magazine, 12 June 1954 · public domain in Canada and the United States · cropped and color-treated",
-            sourceURL: URL(string: "https://commons.wikimedia.org/wiki/File:Al-Minshawi_1954.jpg")!,
-            licenseURL: URL(string: "https://commons.wikimedia.org/wiki/File:Al-Minshawi_1954.jpg#Licensing")!
-        ),
-        Attribution(
             id: "mp3quran.abdulbasit",
             title: "Abdulbasit Abdulsamad portrait",
             detail: "Prasar Bharati, Ministry of Information and Broadcasting, Government of India · GODL-India · 1980 film frame, cropped and lightened",
@@ -88,7 +79,7 @@ final class ChapterArtworkProvider: ObservableObject {
     ]
 
     private struct PortraitDescriptor {
-        let assetName: String?
+        let assetName: String
         let color: UIColor
         let verticalFocus: CGFloat
         var zoom: CGFloat = 1
@@ -96,19 +87,10 @@ final class ChapterArtworkProvider: ObservableObject {
 
     private static let titleThreshold: CGFloat = 180
     private let cache = NSCache<NSString, UIImage>()
-    private let regionalPortrait: RegionalMinshawiPortraitStore?
-    private let requestRegionalPortrait: () -> Void
 
-    init(regionalPortrait: RegionalMinshawiPortraitStore? = nil,
-         requestRegionalPortrait: (() -> Void)? = nil) {
-        self.regionalPortrait = regionalPortrait
-        self.requestRegionalPortrait = requestRegionalPortrait ?? { regionalPortrait?.request() }
+    init() {
         cache.countLimit = 180
         cache.totalCostLimit = 40 * 1_024 * 1_024
-        regionalPortrait?.onChange = { [weak self] in
-            self?.cache.removeAllObjects()
-            self?.portraitRevision &+= 1
-        }
     }
 
     func sourceKind(for reciterID: ReciterID?) -> SourceKind {
@@ -121,7 +103,6 @@ final class ChapterArtworkProvider: ObservableObject {
                size: CGSize) -> UIImage {
         let dimension = max(64, min(1_024, Int(ceil(max(size.width, size.height)))))
         let reciterKey = reciter?.id.rawValue ?? "none"
-        if reciterKey == "mp3quran.minshawi" { requestRegionalPortrait() }
         let key = "\(surah.number)|\(reciterKey)|\(language.localeIdentifier)|\(dimension)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
 
@@ -178,7 +159,7 @@ final class ChapterArtworkProvider: ObservableObject {
             let rect = CGRect(origin: .zero, size: size)
             let descriptor = portraitDescriptor(for: reciter?.id)
 
-            if let descriptor, let portrait = portraitImage(for: descriptor) {
+            if let descriptor, let portrait = UIImage(named: descriptor.assetName) {
                 drawAspectFill(portrait, in: rect, framing: descriptor)
                 drawGradient(in: context, rect: rect, color: descriptor.color)
                 drawChapterLabel(surah: surah,
@@ -200,11 +181,6 @@ final class ChapterArtworkProvider: ObservableObject {
                                  includeText: rect.width >= Self.titleThreshold)
             }
         }
-    }
-
-    private func portraitImage(for descriptor: PortraitDescriptor) -> UIImage? {
-        if let name = descriptor.assetName { return UIImage(named: name) }
-        return regionalPortrait?.image
     }
 
     private func portraitDescriptor(for reciterID: ReciterID?) -> PortraitDescriptor? {
@@ -238,11 +214,6 @@ final class ChapterArtworkProvider: ObservableObject {
                                       color: UIColor(red: 0.24, green: 0.20, blue: 0.10, alpha: 1),
                                       verticalFocus: 0.37,
                                       zoom: 1.39)
-        case "mp3quran.minshawi":
-            guard regionalPortrait?.image != nil else { return nil }
-            return PortraitDescriptor(assetName: nil,
-                                      color: UIColor(red: 0.14, green: 0.18, blue: 0.24, alpha: 1),
-                                      verticalFocus: 0.32)
         case "mp3quran.abdulbasit":
             return PortraitDescriptor(assetName: "ReciterAbdulbasit",
                                       color: UIColor(red: 0.12, green: 0.16, blue: 0.13, alpha: 1),

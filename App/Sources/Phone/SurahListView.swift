@@ -100,7 +100,7 @@ struct SurahRow: View {
 
 struct ContinueListeningRow: View {
     let coordinator: PlaybackCoordinator
-    @ObservedObject var artworkProvider: ChapterArtworkProvider
+    let artworkProvider: ChapterArtworkProvider
     let session: PlaybackSession
     let language: ResolvedLanguage
 
