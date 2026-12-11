@@ -209,6 +209,18 @@ public final class PlaybackCoordinator {
 
     // MARK: Selection
 
+    /// Prepare the beginnings of browsed chapters for the currently selected reciter.
+    public func preloadSurahs(_ numbers: [Int]) {
+        let urls = numbers.compactMap { number -> URL? in
+            guard let recording = selectedRecording(forSurah: number),
+                  downloadedAudioResolver?.localURL(for: recording) == nil,
+                  let source = try? audioCatalog.source(for: recording),
+                  source.url.scheme == "https" || source.url.scheme == "http" else { return nil }
+            return source.url
+        }
+        engine.updatePreloadedStreams(urls)
+    }
+
     /// Tapping a surah plays it immediately with the selected reciter, from the beginning.
     /// Selecting the current surah restarts it from zero.
     public func selectSurah(_ number: Int) {

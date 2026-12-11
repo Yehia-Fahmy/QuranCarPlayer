@@ -61,10 +61,16 @@ public protocol AudioEngine: AnyObject {
     var eventHandler: (@MainActor (AudioEngineEvent) -> Void)? { get set }
     /// Replaces any current item. Does not start playback.
     func load(_ item: EngineItem)
+    /// Prepares likely streams at zero without changing the current item or playback state.
+    func updatePreloadedStreams(_ urls: [URL])
     func play()
     func pause()
     func seek(to time: TimeInterval)
     /// Unloads the current item and releases resources.
     func stop()
     var currentTime: TimeInterval { get }
+}
+
+public extension AudioEngine {
+    func updatePreloadedStreams(_ urls: [URL]) {}
 }

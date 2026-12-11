@@ -5,15 +5,26 @@ import QuranCarPlayerCore
 /// when the list appears; the anchor is a stable surah ID, never a pixel offset.
 struct SurahListView: View {
     @Environment(\.listeningTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     let coordinator: PlaybackCoordinator
     let artworkProvider: ChapterArtworkProvider
     let language: ResolvedLanguage
     let openPlayer: () -> Void
 
     @State private var didRestoreAnchor = false
+    @State private var visibleSurahs: Set<Int> = []
+
+    private struct PreloadSelection: Equatable {
+        let surahs: [Int]
+        let reciter: ReciterID
+        let isActive: Bool
+    }
 
     var body: some View {
         let snapshot = coordinator.snapshot
+        let preload = PreloadSelection(surahs: visibleSurahs.sorted(),
+                                       reciter: snapshot.selectedReciter,
+                                       isActive: scenePhase == .active)
         ScrollViewReader { proxy in
             List {
                 if let session = snapshot.resumableSession, !snapshot.isActivelyPlaying {
@@ -45,6 +56,8 @@ struct SurahListView: View {
                         .listRowBackground(snapshot.currentSurahNumber == surah.number ? theme.accent.opacity(0.13) : theme.surface)
                         .id(surah.number)
                         .accessibilityIdentifier("surah-\(surah.number)")
+                        .onAppear { _ = visibleSurahs.insert(surah.number) }
+                        .onDisappear { _ = visibleSurahs.remove(surah.number) }
                     }
                 } header: {
                     if let reciter = coordinator.selectedReciter {
@@ -52,6 +65,21 @@ struct SurahListView: View {
                     }
                 }
             }
+            .task(id: preload) {
+                guard preload.isActive else {
+                    coordinator.preloadSurahs([])
+                    return
+                }
+                // Let scrolling and anchor restoration settle before opening streams.
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                coordinator.preloadSurahs(preload.surahs)
+            }
+            .onDisappear { coordinator.preloadSurahs([]) }
             .listStyle(.insetGrouped)
             .listeningListBackground(theme)
             .onAppear {

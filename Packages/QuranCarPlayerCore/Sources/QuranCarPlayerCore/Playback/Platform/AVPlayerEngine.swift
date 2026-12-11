@@ -2,7 +2,7 @@
 import Foundation
 import AVFoundation
 
-/// `AudioEngine` backed by a single `AVPlayer`. Contains no playback policy.
+/// `AudioEngine` with one active `AVPlayer`. Contains no playback policy.
 ///
 /// All callbacks are forwarded on the main actor and tagged with the item they
 /// concern so the coordinator can discard stale ones.
@@ -16,6 +16,10 @@ public final class AVPlayerEngine: AudioEngine {
     private var pendingStart: TimeInterval = 0
     private var hasReportedReady = false
     private var pendingSeek: UUID?
+    private var preloadedStreams: [URL: PreloadedStream] = [:]
+    private var canStartImmediately = false
+    private static let preloadLimit = 6
+    private static let preloadDuration: TimeInterval = 3
 
     private var itemObservations: [NSKeyValueObservation] = []
     private var playerObservations: [NSKeyValueObservation] = []
@@ -44,21 +48,51 @@ public final class AVPlayerEngine: AudioEngine {
         return seconds.isFinite ? max(0, seconds) : 0
     }
 
+    public func updatePreloadedStreams(_ urls: [URL]) {
+        let activeURL = (playerItem?.asset as? AVURLAsset)?.url
+        var seen: Set<URL> = []
+        let candidates = urls.filter { $0 != activeURL && seen.insert($0).inserted }
+            .prefix(Self.preloadLimit)
+        preloadedStreams = Dictionary(uniqueKeysWithValues: candidates.map { url in
+            (url, preloadedStreams[url] ?? PreloadedStream(url: url, duration: Self.preloadDuration))
+        })
+    }
+
     public func load(_ item: EngineItem) {
         detachItem()
         currentID = item.id
         pendingStart = item.startAt
         hasReportedReady = false
 
-        let asset = AVURLAsset(url: item.url)
-        let newItem = AVPlayerItem(asset: asset)
-        playerItem = newItem
-        attachItemObservers(newItem, id: item.id)
-        player.replaceCurrentItem(with: newItem)
+        if item.startAt == 0,
+           let prepared = preloadedStreams.removeValue(forKey: item.url),
+           prepared.player.status != .failed, prepared.item.status != .failed {
+            detachPlayerObservers()
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            // The buffer belongs to this player and item. Promote them together.
+            prepared.player.cancelPendingPrerolls()
+            player = prepared.player
+            playerItem = prepared.item
+            canStartImmediately = prepared.didPreroll
+            prepared.item.preferredForwardBufferDuration = 0
+            attachPlayerObservers()
+            attachItemObservers(prepared.item, id: item.id)
+        } else {
+            let newItem = AVPlayerItem(url: item.url)
+            playerItem = newItem
+            attachItemObservers(newItem, id: item.id)
+            player.replaceCurrentItem(with: newItem)
+        }
     }
 
     public func play() {
-        player.play()
+        if canStartImmediately {
+            canStartImmediately = false
+            player.playImmediately(atRate: 1)
+        } else {
+            player.play()
+        }
     }
 
     public func pause() {
@@ -67,6 +101,7 @@ public final class AVPlayerEngine: AudioEngine {
 
     public func seek(to time: TimeInterval) {
         guard let playerItem, let id = currentID else { return }
+        canStartImmediately = false
         let seekID = UUID()
         pendingSeek = seekID
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
@@ -86,6 +121,7 @@ public final class AVPlayerEngine: AudioEngine {
 
     /// Rebuild the player after a media-services reset. The caller reloads the item.
     public func recreatePlayer() {
+        preloadedStreams.removeAll()
         detachItem()
         detachPlayerObservers()
         player = AVPlayerEngine.makePlayer()
@@ -107,8 +143,10 @@ public final class AVPlayerEngine: AudioEngine {
     private func attachPlayerObservers() {
         playerObservations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let status = player.timeControlStatus
+            let playerIdentity = ObjectIdentifier(player)
             AVPlayerEngine.onMain { [weak self] in
-                guard let self, let id = self.currentID, self.hasReportedReady else { return }
+                guard let self, ObjectIdentifier(self.player) == playerIdentity,
+                      let id = self.currentID, self.hasReportedReady else { return }
                 switch status {
                 case .waitingToPlayAtSpecifiedRate: self.emit(.buffering(id))
                 case .playing: self.emit(.resumedPlaying(id))
@@ -138,7 +176,7 @@ public final class AVPlayerEngine: AudioEngine {
     }
 
     private func attachItemObservers(_ item: AVPlayerItem, id: EngineItemID) {
-        itemObservations.append(item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        itemObservations.append(item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             let status = item.status
             let error = item.error
             AVPlayerEngine.onMain { [weak self] in
@@ -191,6 +229,7 @@ public final class AVPlayerEngine: AudioEngine {
         currentID = nil
         hasReportedReady = false
         pendingSeek = nil
+        canStartImmediately = false
     }
 
     /// Seek to the requested start position before reporting ready, so playback never
@@ -267,6 +306,35 @@ public final class AVPlayerEngine: AudioEngine {
             return EngineFailure(kind: .missingRecording, message: message)
         }
         return EngineFailure(kind: .unknown, message: message)
+    }
+}
+
+@MainActor
+private final class PreloadedStream {
+    let player: AVPlayer
+    let item: AVPlayerItem
+    private(set) var didPreroll = false
+    private var statusObservation: NSKeyValueObservation?
+
+    init(url: URL, duration: TimeInterval) {
+        item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = duration
+        player = AVPlayer(playerItem: item)
+        player.actionAtItemEnd = .pause
+        statusObservation = player.observe(\.status, options: [.initial, .new]) { [weak self] player, _ in
+            guard player.status == .readyToPlay else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.statusObservation != nil,
+                      self.player.status == .readyToPlay else { return }
+                self.statusObservation?.invalidate()
+                self.statusObservation = nil
+                self.player.preroll(atRate: 1) { [weak self] finished in
+                    DispatchQueue.main.async { [weak self] in
+                        self?.didPreroll = finished
+                    }
+                }
+            }
+        }
     }
 }
 #endif
